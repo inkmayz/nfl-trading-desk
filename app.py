@@ -8,12 +8,13 @@ import streamlit as st
 import daily
 import nfl_data
 import nfl_model
+import nfl_props
 
 st.set_page_config(page_title="NFL Trading Desk", page_icon="🏈", layout="wide")
 
 # After a merge, Streamlit can run the new app.py with old modules or saved
 # tables still in memory. Reload both whenever the files have changed.
-MODULES = (nfl_data, nfl_model, daily)
+MODULES = (nfl_data, nfl_model, daily, nfl_props)
 code_version = hashlib.sha256(b"".join(Path(m.__file__).read_bytes() for m in MODULES)).hexdigest()
 if getattr(daily, "code_version", None) != code_version:
     for module in MODULES:
@@ -53,7 +54,7 @@ except Exception as error:
 now = pd.Timestamp.now("UTC")
 books, problem = load_lines(predicted, key, str(info["day"]))
 
-screen, past, ratings = st.tabs(["This Week", "Past Results", "Ratings & Matchups"])
+screen, props, past, ratings = st.tabs(["This Week", "Props", "Past Results", "Ratings & Matchups"])
 
 with screen:
     if info["day"] is not None:
@@ -117,6 +118,41 @@ with screen:
         with st.expander("All picks"):
             st.dataframe(log[["start", "away", "home", "pick", "book", "model", "gap", "close", "clv",
                               "result"]].iloc[::-1], width="stretch", hide_index=True)
+
+with props:
+    st.caption("Unders on player props. Paper bets only. GitHub checks prices twice a day "
+               "and saves the first under it finds with an edge, one per player per game.")
+    plog = nfl_props.read_log()
+    plog = plog.assign(start=pd.to_datetime(plog.start, utc=True))
+    odds = lambda a: "" if pd.isna(a) else f"{float(a):+.0f}"
+    named = lambda d: [f"Under {x:g} {nfl_props.LABEL.get(k, k.replace("_", " "))}" for x, k in zip(d.line, d["prop"])]
+    ahead = plog[plog.result.isna() & (plog.start > now)].sort_values(["start", "edge"], ascending=[True, False])
+    if ahead.empty:
+        st.info("No open props right now. They show up here once sportsbooks post them and the job has run.")
+    else:
+        latest = ["not checked again yet" if pd.isna(s) else "taken down" if pd.isna(x) else f"{x:g} at {odds(y)}"
+                  for s, x, y in zip(ahead.next_seen, ahead.last_line, ahead.last_price)]
+        st.dataframe(ahead.assign(pick=named(ahead), price=ahead.price.map(odds), now=latest,
+                                  when=ahead.start.dt.tz_convert("America/New_York").dt.strftime("%a %-m/%-d %-I:%M %p"))[
+            ["player", "pick", "price", "book", "now", "model", "edge", "game", "when"]], width="stretch",
+            hide_index=True, column_config={"now": "latest at that book", "edge": "edge %", "model": "projection",
+                                            "when": "start (ET)"})
+    st.caption("If the latest line is lower or the price is worse than the pick, the value may be gone. Be "
+               "careful when a line is far above the projection: the player may have a bigger role this week, which the "
+               "projection cannot see.")
+    st.subheader("Props Paper Record")
+    if len(plog):
+        st.dataframe(pd.DataFrame([nfl_props.summary(plog)]), width="stretch", hide_index=True)
+        graded = plog[plog.result.notna()].iloc[::-1]
+        if len(graded):
+            with st.expander("Finished props"):
+                st.dataframe(graded.assign(pick=named(graded), price=graded.price.map(odds),
+                                           date=graded.start.dt.tz_convert("America/New_York").dt.strftime("%Y-%m-%d"))[
+                    ["result", "date", "player", "pick", "actual", "price", "book", "edge"]],
+                    width="stretch", hide_index=True)
+    st.caption("Still there next check is how often the same sportsbook had the same bet, or a better one, on the next "
+               "run. In testing on opening prices, these made about 6% per bet, but nobody knows yet whether you could "
+               "really get those prices. Void means the player did not play.")
 
 with past:
     results = daily.past_results(predicted[predicted.season >= 2020])
