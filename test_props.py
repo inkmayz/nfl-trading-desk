@@ -28,7 +28,7 @@ def test_upcoming_features_match_what_the_finished_game_would_show():
     games, before, everything = league(24)
     ahead = props.next_games(before, games, NOW)
     assert len(ahead) == 120
-    a, b = props.features(pd.concat([before, ahead], ignore_index=True)), props.features(everything)
+    a, b = props.features(pd.concat([before, ahead], ignore_index=True), {}), props.features(everything, {})
     pick = lambda f: f[f.week == 24].sort_values("player_id", ignore_index=True)
     for k in props.PROPS:
         x, y = props.inputs(pick(a), k), props.inputs(pick(b), k)
@@ -84,3 +84,31 @@ def test_logging_checking_and_grading():
     assert props.update(moved, quoted().iloc[:0], other, NOW).result.iloc[0] == "void"
     # Stats without snap counts yet: wait.
     assert pd.isna(props.update(moved, quoted().iloc[:0], other.assign(snap=np.nan), NOW).result.iloc[0])
+
+
+def test_an_absent_starter_leaves_more_work_and_a_return_takes_it_back():
+    _, _, p = league()
+    p = p.sort_values(["start", "game_id", "player_id"], ignore_index=True)
+    out = {(2026, 12): {"AA1"}, (2026, 13): {"AA1"}}  # AA1 is a running back
+    p = p[~((p.player_id == "AA1") & p.week.isin([12, 13]))].reset_index(drop=True)
+    f = props.features(p, out).set_index(["week", "player_id"])
+    assert f.d2_car1[12, "AA5"] > 12 and f.d2_car1[14, "AA5"] < -5
+    assert f.own_car[12, "AA5"] > f.own_car[11, "AA5"]
+    assert f.d2_car1[12, "BB5"] == 0 and f.d2_tgt2[12, "AA5"] == 0
+
+
+def test_the_latest_injury_list_updates_the_coming_week():
+    ahead = pd.DataFrame({"player_id": ["a", "b", "c", "d"], "name": ["A One", "B Two", "C Three", "D Four"], "season": 2026, "week": 5})
+    hurt = [{"player": {"first_name": n.split()[0], "last_name": n.split()[1]}, "status": s}
+            for n, s in (("A One", "Out"), ("B Two", "Questionable"), ("C Three", "IR-R"))]
+    out = props.add_latest({(2026, 5): {"c", "d"}, (2026, 4): {"b"}}, ahead, hurt, {"a", "c"})
+    assert out[(2026, 5)] == {"a", "d"} and out[(2026, 4)] == {"b"}  # c has prices up, so he is expected to play
+
+
+def test_open_picks_get_the_latest_news():
+    log = pd.DataFrame([{"game_id": "g", "player_id": i, "prop": "rushing_yards", "model": 10.0} for i in "ab"]).reindex(columns=props.COLUMNS)
+    roles = pd.DataFrame([{"game_id": "g", "player_id": "a", "prop": "rushing_yards", "model": 14.0, "note": "Starter out (+40%)"}])
+    table = pd.DataFrame({"game_id": "g", "player_id": ["a", "b"], "season": 2026, "week": 5})
+    new = props.refresh_notes(log, roles, table, {(2026, 5): {"b"}})
+    assert new.now_model[0] == 14.0 and new.note[0] == "Starter out (+40%)" and new.model[0] == 10.0
+    assert new.note[1] == "Listed out"

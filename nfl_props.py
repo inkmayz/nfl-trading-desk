@@ -35,11 +35,18 @@ PROPS = {"receiving_yards": (["ryd"], ["tgt", "rec", "air"], "tgt", 1.5), "recep
 COUNTS = ("receptions", "passing_tds", "interceptions")
 LABEL = {"rushing_receiving_yards": "rush + rec yards", "passing_tds": "passing TDs"}
 # Log-odds of the over: constant, weight on the sportsbook, extra weight on the model (fitted on 2025).
-BLEND = (-0.065, 1.017, 0.115)
+BLEND = (-0.062, 1.026, 0.172)
 BOOKS = ("betmgm", "betrivers", "caesars", "draftkings", "fanatics", "fanduel")  # the ones tested
+# Recent workload by position (0 QB, 1 RB, 2 WR, 3 TE) that can go missing from a lineup.
+LOAD = [("car", 1), ("tgt", 1), ("tgt", 2), ("tgt", 3), ("att", 0), ("snap", 1), ("snap", 2), ("snap", 3)]
+GONE = [f"d{h}_{c}{k}" for h in (2, 8) for c, k in LOAD]
+GONE_STATUS = ["RES", "CUT", "RET", "EXE", "NFI", "PUP", "SUS"]
+REGULAR = {0: ("att", 12), 1: ("car", 5), 2: ("tgt", 4), 3: ("tgt", 3.5)}  # usage that makes a teammate worth naming
+CHANGED = .08  # projection change worth mentioning
 SKILL = {"QB": 0, "RB": 1, "HB": 1, "FB": 1, "WR": 2, "TE": 3}
 COLUMNS = ["game_id", "start", "game", "player_id", "player", "prop", "line", "price", "book", "model", "win_pct",
-           "edge", "logged_at", "next_seen", "next_line", "next_price", "last_line", "last_price", "actual", "result"]
+           "edge", "logged_at", "next_seen", "next_line", "next_price", "last_line", "last_price", "actual", "result",
+           "note", "now_model"]
 
 
 def plain(name):
@@ -95,13 +102,47 @@ def next_games(p, games, now):
     return add_games(blank, games)
 
 
-def features(p):
+def absences(p, out):
+    """How much teammates' workload is missing from each game, against the player's own recent games.
+
+    `out` maps (season, week) to the players ruled out or not on the roster. Above zero means more is
+    missing than usual (the starter is hurt), below zero means someone is back. `own_` is the player's
+    share of the work left at his position. Needs whole seasons in date order.
+    """
+    cols, keep = ["car", "tgt", "att", "snap"], .5 ** (1 / 6)
+    who, load, pos = p.player_id.values, p[cols].fillna(0).values.astype(float), p.pos.fillna(0).astype(int).values
+    gone, left, season = np.zeros((len(p), 4, 4)), np.zeros((len(p), 4, 4)), None
+    for (_, _, team), rows in p.groupby(["start", "game_id", "team"]).indices.items():
+        if p.season.values[rows[0]] != season:
+            season, squad, usual = p.season.values[rows[0]], {}, {}  # nobody counts until he has played this season
+        missing = out.get((season, p.week.values[rows[0]]), ())
+        a, b = np.zeros((4, 4)), np.zeros((4, 4))
+        for i in squad.get(team, ()):
+            _, total, weight, k = usual[i]
+            (a if i in missing else b)[k] += total / weight
+        gone[rows], left[rows] = a, b
+        for j in rows:
+            old, total, weight, _ = usual.get(who[j], (team, np.zeros(4), 0.0, 0))
+            squad.setdefault(old, set()).discard(who[j])
+            squad.setdefault(team, set()).add(who[j])
+            usual[who[j]] = (team, total * keep + load[j], weight * keep + 1, pos[j])
+    g = pd.DataFrame({f"{c}{k}": gone[:, k, cols.index(c)] for c, k in LOAD}, index=p.index)
+    by = g.groupby(p.player_id, sort=False)
+    parts = [(g - by.transform(lambda v, h=h: v.shift().ewm(halflife=h).mean())).add_prefix(f"d{h}_") for h in (2, 8)]
+    mine = pd.DataFrame({"own_" + c: left[np.arange(len(p)), pos, cols.index(c)] for c in cols[:3]}, index=p.index)
+    return pd.concat([*parts, mine], axis=1)
+
+
+def features(p, out):
     """What was known about each player and opponent before each game."""
     p = p.sort_values(["start", "game_id", "player_id"], ignore_index=True)
     by = p.groupby("player_id", sort=False)
     for c in STATS + ["snap"]:
         for name, h in (("a2_", 2), ("a8_", 8)):
             p[name + c] = by[c].transform(lambda v: v.shift().ewm(halflife=h).mean())
+    p = pd.concat([p, absences(p, out)], axis=1)
+    for c in ("car", "tgt", "att"):
+        p["own_" + c] = p["a8_" + c] / p["own_" + c].clip(lower=.5)
     p["l_snap"], p["n"], p["ns"] = by.snap.shift(), by.cumcount(), p.groupby(["player_id", "season"]).cumcount()
     p["rest"] = (p.start - by.start.shift()).dt.total_seconds().div(86400).clip(upper=30)
     p["moved"] = (p.team != by.team.shift()).astype(int)
@@ -125,7 +166,7 @@ def inputs(p, prop):
     parts, extra, _, _ = PROPS[prop]
     c = ["a2_snap", "a8_snap", "l_snap", "ns", "rest", "moved", "home", "dome", "pos"]
     c += [x + s for s in parts + extra for x in ("a2_", "a8_", "o_")] + ["t_att", "t_car", "t_pyd", "o_att", "o_car"]
-    return p[list(dict.fromkeys(c))].astype(float)
+    return p[list(dict.fromkeys(c)) + GONE + ["own_car", "own_tgt", "own_att"]].astype(float)
 
 
 def project(p, models):
@@ -215,6 +256,71 @@ def read_log(path=LOG):
     return (pd.read_csv(path) if Path(path).exists() else pd.DataFrame()).reindex(columns=COLUMNS)
 
 
+def ruled_out(seasons):
+    """(season, week) to players ruled out or off the roster, from nflverse."""
+    rows = []
+    for y in seasons:
+        for path, col, bad in (("weekly_rosters/roster_weekly", "status", GONE_STATUS),
+                               ("injuries/injuries", "report_status", ["Out", "Doubtful"])):
+            f = nfl_data.download(f"{nfl_data.STATS}/{path}_{y}.parquet")
+            if f is not None:
+                d = pd.read_parquet(f)
+                rows.append(d.loc[d[col].isin(bad), ["season", "week", "gsis_id"]])
+    return pd.concat(rows).dropna().groupby(["season", "week"]).gsis_id.apply(set).to_dict()
+
+
+def add_latest(out, ahead, hurt, quoted_ids):
+    """Update the coming week with balldontlie's injury list. Prices up means expected to play unless ruled out."""
+    ids = dict(zip(ahead.name.map(plain), ahead.player_id))
+    listed = {ids.get(plain(f"{x['player']['first_name']} {x['player']['last_name']}")): x["status"] for x in hurt}
+    gone = {i for i, s in listed.items() if s in ("Out", "Doubtful", "IR") or (s.endswith("-R") and i not in quoted_ids)}
+    out = dict(out)
+    for week in set(zip(ahead.season, ahead.week)):
+        out[week] = (out.get(week, set()) - (set(quoted_ids) - gone)) | gone
+    return out
+
+
+def changed_roles(table, models, out):
+    """Why each upcoming player's role looks different, blank when it does not."""
+    now = project(table, models).merge(
+        project(table.assign(**{c: 0.0 for c in GONE}), models).rename(columns={"model": "usual"}),
+        on=["game_id", "player_id", "prop"])
+    news = {}
+    for (game, team), d in table.groupby(["game_id", "team"]):
+        week = (d.season.iloc[0], d.week.iloc[0])
+        before = out.get((week[0], week[1] - 1), set())
+        for r in d.sort_values("a8_snap", ascending=False).itertuples():
+            use, least = REGULAR.get(r.pos, ("tgt", 99))
+            if r.n and getattr(r, "a8_" + use) >= least and r.ns:
+                now_out = r.player_id in out.get(week, ())
+                if now_out != (r.player_id in before):
+                    news.setdefault((game, team), []).append((r.player_id, r.pos, f"{r.name} {'out' if now_out else 'back'}", now_out))
+    about = {(r.game_id, r.player_id): (r.team, r.pos) for r in table.itertuples()}
+    notes = []
+    for g, i, change in zip(now.game_id, now.player_id, now["model"] / now.usual - 1):
+        team, pos = about[g, i]
+        around = [x for x in news.get((g, team), []) if x[0] != i]
+        parts = ["First game back"] if any(x[0] == i and not x[3] for x in news.get((g, team), [])) else []
+        if abs(change) >= CHANGED:
+            same = [x[2] for x in around if x[3] == (change > 0) and (x[1] == pos or {x[1], pos} == {2, 3})]
+            parts.append(f"{', '.join(same[:3]) or 'Teammates changed'} ({change:+.0%})")
+        notes.append("; ".join(parts))
+    return now.assign(note=notes).drop(columns="usual")
+
+
+def refresh_notes(log, roles, table, out):
+    """Latest projection and role news for picks still open."""
+    log, now = log.astype(object).copy(), roles.set_index(["game_id", "player_id", "prop"])
+    gone = {(r.game_id, r.player_id) for r in table.itertuples() if r.player_id in out.get((r.season, r.week), ())}
+    for i, r in log[log.result.isna()].iterrows():
+        at = (r.game_id, r.player_id, r["prop"])
+        if (r.game_id, r.player_id) in gone:
+            log.at[i, "note"], log.at[i, "now_model"] = "Listed out", np.nan
+        elif at in now.index:
+            log.at[i, "note"], log.at[i, "now_model"] = now.at[at, "note"] or np.nan, round(now.at[at, "model"], 1)
+    return log
+
+
 def add_picks(log, priced, games, names, now):
     have = set(zip(log.game_id, log.player_id))
     new = priced[priced.edge > 0].sort_values("edge", ascending=False).drop_duplicates(["game_id", "player_id"])
@@ -302,9 +408,16 @@ def main():
     log = update(read_log(), quoted, p, now)
     if len(quoted):
         models = joblib.load(MODELS)
-        table = features(pd.concat([p, ahead], ignore_index=True))
+        out = add_latest(ruled_out(sorted(p.season.unique())), ahead, nfl_data.fetch("player_injuries", key, []),
+                         set(quoted.player_id))
+        table = features(pd.concat([p, ahead], ignore_index=True), out)
         table = table[table.game_id.isin(ahead.game_id)]
-        priced = price(quoted.merge(project(table, models), on=["game_id", "player_id", "prop"]), models)
+        roles = changed_roles(table, models, out)
+        log = refresh_notes(log, roles, table, out)
+        gone = [i in out.get((s, w), ()) for i, s, w in zip(table.player_id, table.season, table.week)]
+        roles = roles.merge(table.loc[~np.array(gone), ["game_id", "player_id"]])
+        priced = price(quoted.merge(roles, on=["game_id", "player_id", "prop"]), models)
+        priced = priced.assign(now_model=priced["model"].round(1), note=priced.note.replace("", np.nan))
         log = add_picks(log, priced, games, dict(zip(ahead.player_id, ahead.name)), now)
         print(f"{ahead.game_id.nunique()} games ready, {len(quoted)} prices, {len(priced)} usable")
     log.to_csv(LOG, index=False)
