@@ -36,11 +36,16 @@ the bets went 45-45. The paper log tracks this.
 ### Player props
 
 Projections are fitted on earlier seasons and combined with the sportsbook's own price using weights
-fitted on 2025. First under with any edge at opening prices, one per player per game, 2026 weeks 1-15:
-1,321 bets, 721-600, +6.4% per bet (margin of error about 6). With weights fitted on only the first
-half of 2025, the second half gave +6.0% (about 7). Betting every under lost 2-4%. When a sportsbook
-changed one of these lines later, it moved our way about 60% of the time, and betting the later price
-gave about +3%.
+fitted on 2025. They account for teammates' missing workload by position: how much more (or less) is ruled
+out than in the player's own recent games. Injury reports and rosters come from nflverse, and the coming
+week is updated with balldontlie's injury list.
 
-Several versions were tried, so expect less. Prices far above the projection are skipped, because the
-projection cannot see a new role such as a backup starting.
+First under with any edge at opening prices, one per player per game, 2026 weeks 1-15: 1,792 bets,
+968-824, +3.7% per bet (margin of error about 5). The earlier version without role changes made +6.4% on
+1,321 bets. Fitted the same way and tested on two periods, the two versions came out about even (+5.5% with
+role changes, +4.8% without). Where a role grew 15% or more, players averaged 20.8, the old projections
+15.3 and these 20.2. The test uses final injury reports, some of which came out after the opening prices.
+Betting every under lost 2-4%.
+
+Several versions were tried, so expect less. Prices more than twice the projection are skipped as likely
+mistakes or roles the projection still misses.

@@ -39,4 +39,4 @@ def build(p, season):
 if __name__ == "__main__":
     season = int(sys.argv[1])
     _, lines = nfl_props.load(pd.Timestamp(season, 3, 1, tz="UTC"), season - 2013)
-    joblib.dump(build(nfl_props.features(lines), season), nfl_props.MODELS, compress=9)
+    joblib.dump(build(nfl_props.features(lines, nfl_props.ruled_out(range(2014, season))), season), nfl_props.MODELS, compress=9)
