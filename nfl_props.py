@@ -198,6 +198,9 @@ def chance_over(mean, line, prop, past):
     return ((x > 0).sum() + 1) / ((x != 0).sum() + 2)
 
 
+STRONG = 2.0  # edge % when logged; bigger edges did better in both sports and both seasons tested
+
+
 def pays(american):
     """Total returned per 1 risked."""
     a = pd.to_numeric(american).astype(float)
@@ -366,6 +369,17 @@ def still_there(log):
     d = log[log.next_seen.notna()]
     line, was = pd.to_numeric(d.next_line), pd.to_numeric(d.line)
     return pd.Series((line >= was) & (pays(d.next_price) >= pays(d.price) - 1e-9), index=d.index)
+
+
+def strong(log):
+    return pd.to_numeric(log.edge) >= STRONG
+
+
+def records(log):
+    """Paper record for every pick, then split by edge."""
+    big = strong(log)
+    return pd.DataFrame([{"picks": name, **summary(part)} for name, part in
+                         (("All", log), (f"⭐ Edge {STRONG:g}%+", log[big]), (f"Edge under {STRONG:g}%", log[~big]))])
 
 
 def summary(log):
