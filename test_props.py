@@ -112,3 +112,9 @@ def test_open_picks_get_the_latest_news():
     new = props.refresh_notes(log, roles, table, {(2026, 5): {"b"}})
     assert new.now_model[0] == 14.0 and new.note[0] == "Starter out (+40%)" and new.model[0] == 10.0
     assert new.note[1] == "Listed out"
+
+
+def test_records_split_by_edge():
+    log = pd.DataFrame({"edge": [2.0, 5.0, 1.9], "result": ["win", "loss", "win"], "price": [100, -110, 100]}).reindex(columns=props.COLUMNS)
+    r = props.records(log)
+    assert r.record.tolist() == ["2-1-0", "1-1-0", "1-0-0"] and r.units.tolist() == [1.0, 0.0, 1.0]

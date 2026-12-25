@@ -47,5 +47,10 @@ role changes, +4.8% without). Where a role grew 15% or more, players averaged 20
 15.3 and these 20.2. The test uses final injury reports, some of which came out after the opening prices.
 Betting every under lost 2-4%.
 
+Edges of 2% or more made +9.1% per bet in the second half of 2025 (728 bets) and +6.8% in 2026 (1,029),
+against +7.6% and +4.1% for all picks.
+The app marks picks at 2% or more with a star and keeps a separate record. Of 246 ways of splitting the
+NBA and NFL picks, edge was the only one that clearly held up in both seasons.
+
 Several versions were tried, so expect less. Prices more than twice the projection are skipped as likely
 mistakes or roles the projection still misses.
