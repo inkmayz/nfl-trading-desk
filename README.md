@@ -52,5 +52,10 @@ against +7.6% and +4.1% for all picks.
 The app marks picks at 2% or more with a star and keeps a separate record. Of 246 ways of splitting the
 NBA and NFL picks, edge was the only one that clearly held up in both seasons.
 
+When the sportsbook later raised its line, picks with a 2%+ edge went 105-137 (-15.9% per bet) in 2026.
+When it lowered the line they went 234-148 (+14.9%). Betting the new higher line while the model still
+showed 2%+ went 154-153 (-6.2%). New lines were on record for only a minority of picks. The app marks
+raised lines and keeps a separate record.
+
 Several versions were tried, so expect less. Prices more than twice the projection are skipped as likely
 mistakes or roles the projection still misses.
