@@ -6,3 +6,5 @@ game_id,start,away,home,market,pick,side,line,book,model,gap,logged_at,close,clv
 2026_17_DEN_NE,2027-01-03T18:00Z,DEN,NE,spread,NE +3.5,home,3.5,caesars,1.2,2.3,2026-12-24T06:30Z,,,,,
 2026_17_BAL_CIN,2027-01-01T01:15Z,BAL,CIN,spread,BAL +7.0,away,-7.0,caesars,-4.9,2.1,2026-12-24T06:30Z,,,,,
 2026_17_HOU_GB,2027-01-05T01:15Z,HOU,GB,spread,HOU +4.5,away,-4.5,caesars,-2.5,2.0,2026-12-24T06:30Z,,,,,
+2026_17_MIN_NYJ,2027-01-03T18:00Z,MIN,NYJ,spread,NYJ +5.5,home,5.5,fanduel,2.6,2.4,2026-12-27T22:55Z,,,,,
+2026_17_NO_ATL,2027-01-03T18:00Z,NO,ATL,spread,ATL +3.0,home,3.0,betrivers,0.1,2.4,2026-12-27T22:55Z,,,,,
